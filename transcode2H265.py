@@ -353,6 +353,7 @@ def run_script():
     parser.add_argument('-b', '--aac_audio_bitrate_per_channel', type=int, default=96, help='AAC audio bitrate per channel (in kb/s) [default: %(default)s]. Ignored if audio codec not aac. Maximum audio bitrate is determined by the audio stream with more channels.')
     parser.add_argument('-x', '--filename-postfix', default='_h265', help='Postfix to be added to newly created H.265 video files [default: %(default)s].')
     parser.add_argument('-t', '--threads', type=int, default=0, help='Indicates the number of processor cores the script will use. 0 indicates to use as many as possible, or current libx265 library defaults [default: %(default)s]. ffmpeg may or may not respect this.')
+    parser.add_argument('-v', '--version', action='version', version='4.0.0', help="Show program's version number and exit.")
     
     args=parser.parse_args()
 
