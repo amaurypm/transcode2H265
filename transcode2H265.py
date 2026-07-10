@@ -146,7 +146,10 @@ class Video:
                         
     def transcode(self):
         if self.__transcoding_options_set:
-            #cmd_line='ffmpeg -i \"{}\" -vcodec libx265 -crf {:d}'.format(self.__in_filename, self.__CRF)
+            # Check if output file already exists
+            if os.path.exists(self.__ffmpeg_output):
+                return "exists"
+
             cmd_line_list = [
                 "ffmpeg",
                 "-analyzeduration",
@@ -179,7 +182,8 @@ class Video:
                     str(self.__threads)
                 ]
 
-            cmd_line_list += ["-y", self.__ffmpeg_output]
+            # Replaced "-y" (overwrite) with "-n" (never overwrite)
+            cmd_line_list += ["-n", self.__ffmpeg_output]
 
             print(*cmd_line_list)
             
@@ -188,7 +192,6 @@ class Video:
                     for line in process.stdout:
                         if 'frame=' in line:
                             print(line.strip(), end='\r')
-
                         else:
                             print(line.strip())
 
@@ -216,6 +219,7 @@ class Reporter:
         self.__files_ok_counter=0
         self.__files_with_error=[]
         self.__ignored_files=[]
+        self.__skipped_existing_files=[]
         
     def count_file_ok(self):
         self.__files_ok_counter+=1
@@ -226,15 +230,25 @@ class Reporter:
     def add_ignored_file(self,filename):
         self.__ignored_files.append(filename)
         
+    def add_skipped_existing_file(self,filename):
+        self.__skipped_existing_files.append(filename)
+        
     def print_final_report(self):
         """Print report after all transcoding is made.
         """
         print('\n==== Transcoding finished ====')
+        
         if self.__ignored_files:
-            print ('== There following files were ignored: ==')
+            print ('== The following files were ignored (invalid video): ==')
             for filename in self.__ignored_files:
                 print('\t* {}'.format(filename))
-                
+            print(75*'=')
+            print('\n')
+
+        if self.__skipped_existing_files:
+            print ('== The following files were skipped (output already exists): ==')
+            for filename in self.__skipped_existing_files:
+                print('\t* {}'.format(filename))
             print(75*'=')
             print('\n')
             
@@ -242,7 +256,6 @@ class Reporter:
             print('== There were errors transcoding the files: ==')
             for filename in self.__files_with_error:
                 print('\t* {}'.format(filename))
-                
             print(75*'=')
             print('\n')
             
@@ -250,23 +263,25 @@ class Reporter:
         output = '\t {}'.format(self.__files_ok_counter)
         if self.__files_ok_counter == 1:
             output += ' file'
-
         else:
             output += ' files'
-            
         output += ' transcoded OK.\n'
+        
+        output += '\t {:d}'.format(len(self.__skipped_existing_files))
+        if len(self.__skipped_existing_files) == 1:
+            output += ' file'
+        else:
+            output += ' files'
+        output+=' skipped (already existed).\n'
+
         output += '\t {:d}'.format(len(self.__files_with_error))
-                    
         if len(self.__files_with_error) == 1:
             output += ' file'
-
         else:
             output += ' files'
-            
         output+=' with errors.\n'
         
         sys.stdout.write(output)
-            
         print(75*'=')
         print('\n')
 
@@ -375,9 +390,14 @@ def run_script():
             continue
         
         video.set_transcoding_options(args.preset, str(args.crf), args.audio_codec, args.aac_audio_bitrate_per_channel, args.filename_postfix, args.threads)
-        if video.transcode():
+        
+        status = video.transcode()
+        
+        if status == True:
             reporter.count_file_ok()
-            
+        elif status == "exists":
+            print(f"Skipping: Output file for '{filename}' already exists.")
+            reporter.add_skipped_existing_file(filename)
         else:
             reporter.add_file_with_errors(filename)
             
