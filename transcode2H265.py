@@ -69,6 +69,37 @@ class Video:
         except Exception as e:
             print(f"An unexpected error occurred: {e}")
 
+    def get_video_codec(self):
+        """Get the codec name of the first video stream.
+        
+        """
+        if not self.__in_ok:
+            return None
+            
+        try:
+            result = subprocess.run(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=codec_name",
+                    "-of",
+                    "default=noprint_wrappers=1:nokey=1",
+                    self.__in_filename
+                 ],
+                capture_output=True,
+                text=True,
+                check=True
+            )
+            return result.stdout.strip()
+
+        except Exception as e:
+            print(f"Error fetching video codec: {e}")
+            return None
+
 
     def __get_max_audio_channels(self):
         """Get the maximum number of channels in any of the audio streams.
@@ -220,6 +251,7 @@ class Reporter:
         self.__files_with_error=[]
         self.__ignored_files=[]
         self.__skipped_existing_files=[]
+        self.__skipped_codec_files=[]
         
     def count_file_ok(self):
         self.__files_ok_counter+=1
@@ -232,6 +264,9 @@ class Reporter:
         
     def add_skipped_existing_file(self,filename):
         self.__skipped_existing_files.append(filename)
+        
+    def add_skipped_codec_file(self, filename, codec):
+        self.__skipped_codec_files.append((filename, codec))
         
     def print_final_report(self):
         """Print report after all transcoding is made.
@@ -249,6 +284,13 @@ class Reporter:
             print ('== The following files were skipped (output already exists): ==')
             for filename in self.__skipped_existing_files:
                 print('\t* {}'.format(filename))
+            print(75*'=')
+            print('\n')
+
+        if self.__skipped_codec_files:
+            print ('== The following files were skipped (ignored video codec): ==')
+            for filename, codec in self.__skipped_codec_files:
+                print('\t* {} [Codec: {}]'.format(filename, codec))
             print(75*'=')
             print('\n')
             
@@ -273,6 +315,13 @@ class Reporter:
         else:
             output += ' files'
         output+=' skipped (already existed).\n'
+
+        output += '\t {:d}'.format(len(self.__skipped_codec_files))
+        if len(self.__skipped_codec_files) == 1:
+            output += ' file'
+        else:
+            output += ' files'
+        output+=' skipped (ignored codec).\n'
 
         output += '\t {:d}'.format(len(self.__files_with_error))
         if len(self.__files_with_error) == 1:
@@ -368,7 +417,8 @@ def run_script():
     parser.add_argument('-b', '--aac_audio_bitrate_per_channel', type=int, default=96, help='AAC audio bitrate per channel (in kb/s) [default: %(default)s]. Ignored if audio codec not aac. Maximum audio bitrate is determined by the audio stream with more channels.')
     parser.add_argument('-x', '--filename-postfix', default='_h265', help='Postfix to be added to newly created H.265 video files [default: %(default)s].')
     parser.add_argument('-t', '--threads', type=int, default=0, help='Indicates the number of processor cores the script will use. 0 indicates to use as many as possible, or current libx265 library defaults [default: %(default)s]. ffmpeg may or may not respect this.')
-    parser.add_argument('-v', '--version', action='version', version='4.0.1', help="Show program's version number and exit.")
+    parser.add_argument('-s', '--skip-codecs', type=lambda s: s.split(','), default=[], help='Comma-separated list of video codecs to skip (e.g., hevc,h264). Files matching these codecs will not be transcoded.')
+    parser.add_argument('-v', '--version', action='version', version='4.1.0', help="Show program's version number and exit.")
     
     args=parser.parse_args()
 
@@ -387,6 +437,13 @@ def run_script():
         if not video.is_ok():
             sys.stderr.write("File {} is not a proper video file.\n".format(filename))
             reporter.add_ignored_file(filename)
+            continue
+            
+        current_codec = video.get_video_codec()
+        if current_codec in args.skip_codecs:
+            print(f"Skipping: Video '{filename}' uses an ignored codec ({current_codec}).")
+            reporter.add_skipped_codec_file(filename, current_codec)
+            print(75*'=')
             continue
         
         video.set_transcoding_options(args.preset, str(args.crf), args.audio_codec, args.aac_audio_bitrate_per_channel, args.filename_postfix, args.threads)
