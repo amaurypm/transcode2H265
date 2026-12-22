@@ -7,6 +7,8 @@ Video stream is transcoded to H265 using libx265 encoder. Video is encoded in 10
 ## Audio
 All audio streams are either transcode to AAC, using native FFmpeg aac encoder, or copied as they are, depending on the `--audio-codec` option. Language, and other audio metadata is preserved.
 
+Optionally, when transcoding to AAC, you can enable loudness normalization with `-n` / `--normalize-audio`. This applies FFmpeg's `loudnorm` filter (`I=-16:TP=-1.5:LRA=11`) so output videos have an equivalent and reasonable volume. If `--audio-codec` is set to `copy`, the script prints a warning message and proceeds without audio normalization.
+
 ## Subtitle
 All internal subtitles are copied, preserving language and any other metadata. External subtitles are ignored.
 
@@ -46,6 +48,9 @@ Just do:
   -b, --aac_audio_bitrate_per_channel AAC_AUDIO_BITRATE_PER_CHANNEL
                         AAC audio bitrate per channel (in kb/s) [default: 96]. Ignored if audio codec not aac. Maximum audio bitrate is determined by the audio
                         stream with more channels.
+  -n, --normalize-audio
+                        Normalize audio loudness using FFmpeg loudnorm filter (I=-16 LUFS, TP=-1.5 dBTP, LRA=11 LU) [default: False]. Only applies when
+                        --audio-codec is aac.
   -x, --filename-postfix FILENAME_POSTFIX
                         Postfix to be added to newly created H.265 video files [default: _h265].
   -t, --threads THREADS
