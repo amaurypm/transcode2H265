@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 ## A wrapper script to transcode video files to H265 in MKV format, using
-## ffmpeg. Audio may be transcoded to aac or copied (passthrough). 
+## ffmpeg. Audio may be transcoded to aac (with optional loudness normalization)
+## or copied (passthrough). 
 ##
 ## Amaury Pupo Merino
 ## amaury.pupo@gmail.com
@@ -162,11 +163,21 @@ class Video:
         return self.__in_ok
     
                
-    def set_transcoding_options(self,preset,crf,audio_codec, aac_audio_bitrate_per_channel,postfix,threads):
+    def set_transcoding_options(
+        self,
+        preset,
+        crf,
+        audio_codec,
+        aac_audio_bitrate_per_channel,
+        postfix,
+        threads,
+        normalize_audio=False,
+    ):
         if self.__in_ok:
             self.__preset = preset			
             self.__CRF = str(crf)
             self.__audio_codec = audio_codec
+            self.__normalize_audio = normalize_audio
             self.__max_audio_channels = self.__get_max_audio_channels()
             self.__aac_audio_bitrate = str(self.__max_audio_channels * aac_audio_bitrate_per_channel) + 'k'
             self.__ffmpeg_output_ext='.mkv'
@@ -200,10 +211,17 @@ class Video:
             ]
             
             if self.__audio_codec == "copy":
+                if self.__normalize_audio:
+                    sys.stderr.write(
+                        f"WARNING: Audio normalization requested for '{self.__in_filename}', "
+                        "but --audio-codec is set to 'copy'. Proceeding without audio normalization.\n"
+                    )
                 cmd_line_list += ["-c:a", "copy"]
 
             elif self.__audio_codec == "aac":
                 cmd_line_list += ["-c:a", "aac", "-b:a", "{}".format(self.__aac_audio_bitrate)]
+                if self.__normalize_audio:
+                    cmd_line_list += ["-filter:a", "loudnorm=I=-16:TP=-1.5:LRA=11"]
 
             cmd_line_list += ["-c:s", "copy", "-map", "0"]
 
@@ -409,12 +427,13 @@ def run_script():
     """
     check_the_required_programs()
     initial_time=time.time()
-    parser=argparse.ArgumentParser(description="A wrapper script to transcode video files to H265 in MKV format, using ffmpeg. Audio may be transcoded to aac or copied (passthrough). All internal subtitles are copied. Metadata is preserved.")
+    parser=argparse.ArgumentParser(description="A wrapper script to transcode video files to H265 in MKV format, using ffmpeg. Audio may be transcoded to aac (with optional loudness normalization) or copied (passthrough). All internal subtitles are copied. Metadata is preserved.")
     parser.add_argument('video', nargs='+', help='Input video file(s).')
     parser.add_argument('-p', '--preset', default='slow', choices=["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"], help='X265 preset [default: %(default)s].')
     parser.add_argument('-q', '--crf', type=int, default=26, help='CRF value [default: %(default)s]. Determines the output video quality. Smaller values gives better qualities and bigger file sizes, bigger values result in less quality and smaller file sizes. Default value results in a nice quality/size ratio. CRF values should be in the range of 0 to 51.')
     parser.add_argument('-a', '--audio-codec', choices=["aac", "copy"], default='aac', help='Output audio codec. You may transcode all input audio streams into aac (preserving their channels), or copy the input streams as they are [default: %(default)s].')
     parser.add_argument('-b', '--aac_audio_bitrate_per_channel', type=int, default=96, help='AAC audio bitrate per channel (in kb/s) [default: %(default)s]. Ignored if audio codec not aac. Maximum audio bitrate is determined by the audio stream with more channels.')
+    parser.add_argument('-n', '--normalize-audio', action='store_true', default=False, help='Normalize audio loudness using FFmpeg loudnorm filter (I=-16 LUFS, TP=-1.5 dBTP, LRA=11 LU) [default: %(default)s]. Only applies when --audio-codec is aac.')
     parser.add_argument('-x', '--filename-postfix', default='_h265', help='Postfix to be added to newly created H.265 video files [default: %(default)s].')
     parser.add_argument('-t', '--threads', type=int, default=0, help='Indicates the number of processor cores the script will use. 0 indicates to use as many as possible, or current libx265 library defaults [default: %(default)s]. ffmpeg may or may not respect this.')
     parser.add_argument('-s', '--skip-codecs', type=lambda s: s.split(','), default=[], help='Comma-separated list of video codecs to skip (e.g., hevc,h264). Files matching these codecs will not be transcoded.')
@@ -446,7 +465,15 @@ def run_script():
             print(75*'=')
             continue
         
-        video.set_transcoding_options(args.preset, str(args.crf), args.audio_codec, args.aac_audio_bitrate_per_channel, args.filename_postfix, args.threads)
+        video.set_transcoding_options(
+            args.preset,
+            str(args.crf),
+            args.audio_codec,
+            args.aac_audio_bitrate_per_channel,
+            args.filename_postfix,
+            args.threads,
+            args.normalize_audio,
+        )
         
         status = video.transcode()
         
