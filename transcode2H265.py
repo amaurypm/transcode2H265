@@ -437,7 +437,7 @@ def run_script():
     parser.add_argument('-x', '--filename-postfix', default='_h265', help='Postfix to be added to newly created H.265 video files [default: %(default)s].')
     parser.add_argument('-t', '--threads', type=int, default=0, help='Indicates the number of processor cores the script will use. 0 indicates to use as many as possible, or current libx265 library defaults [default: %(default)s]. ffmpeg may or may not respect this.')
     parser.add_argument('-s', '--skip-codecs', type=lambda s: s.split(','), default=[], help='Comma-separated list of video codecs to skip (e.g., hevc,h264). Files matching these codecs will not be transcoded.')
-    parser.add_argument('-v', '--version', action='version', version='4.1.0', help="Show program's version number and exit.")
+    parser.add_argument('-v', '--version', action='version', version='4.2.0', help="Show program's version number and exit.")
     
     args=parser.parse_args()
 
