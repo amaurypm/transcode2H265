@@ -5,37 +5,49 @@ FFmpeg wrapper for unattended video transcoding to H265 codec, in MKV containers
 Video stream is transcoded to H265 using libx265 encoder. Video is encoded in 10 bits to preserve HDR, or to improve SDR video overall quality.
 
 ## Audio
-All audio streams are either transcode to AAC, using native FFmpeg aac encoder, or copied as they are, depending on the `--audio-codec` option. Language, and other audio metadata is preserved.
+All audio streams are either transcoded to AAC, using native FFmpeg aac encoder, or copied as they are, depending on the `--audio-codec` option. Language, and other audio metadata is preserved.
 
 Optionally, when transcoding to AAC, you can enable loudness normalization with `-n` / `--normalize-audio`. This applies FFmpeg's `loudnorm` filter (`I=-16:TP=-1.5:LRA=11`) so output videos have an equivalent and reasonable volume. If `--audio-codec` is set to `copy`, the script prints a warning message and proceeds without audio normalization.
 
 ## Subtitle
 All internal subtitles are copied, preserving language and any other metadata. External subtitles are ignored.
 
-## Skipping files
-By default if the output file exist the video file is skipped.
+## Progress Reporting
+The script uses `tqdm` driven by FFmpeg's structured `-progress pipe:1` output to display two live, synchronized progress bars:
+* **Total progress (outer bar):** Pre-scans the input queue before encoding starts, validates files, filters out skipped items, and sums the durations of the remaining videos to show overall progress in whole seconds along with the active file counter (e.g., `file 1/5`). It updates continuously while each individual file is transcoding.
+* **Per-file progress (inner bar):** Displays the current output filename, rounded whole-second progress, ETA, and real-time encoding speed (e.g., `1.2x`), clearing automatically when the file finishes.
 
-User may specify video codecs to be ignored (as named by ffmpeg, i.e.: hvec, h264 and such). Files matching these codecs will not be transcoded.
+All durations and elapsed progress values are rounded up to whole integers (`math.ceil`) so the progress bar width stays steady while running. Warnings, skip notices, and FFmpeg errors are routed through `tqdm.write()` so they do not break the progress display.
+
+## Skipping files
+By default, if the output file exists, the video file is skipped.
+
+User may specify video codecs to be ignored (as named by ffmpeg, i.e.: `hevc`, `h264`, and such). Files matching these codecs will not be transcoded.
+
+Invalid files, ignored codecs, and already-existing outputs are detected during the initial pre-scan and excluded from the total progress duration.
 
 ## Installation
-As a python script you can just run the transcode2H265.py file, or put a symbolic link in any directory of your PATH (e.g. /usr/local/bin)
-The script needs `ffmpeg` installed and in your PATH to work, and if it can not find them in your system it will complain and exit.
-The script depends on the following Python libraries:
-* sys
-* os
-* time
-* random
-* subprocess
-* string
-* argparse
+As a python script you can just run the `transcode2H265.py` file, or put a symbolic link in any directory of your PATH (e.g., `/usr/local/bin`).
 
+The script needs `ffmpeg` (and `ffprobe`) installed and in your PATH to work. If `ffmpeg` cannot be found on your system, it will complain and exit.
+
+The script depends on the following Python libraries:
+* `sys`
+* `os`
+* `time`
+* `math`
+* `random`
+* `subprocess`
+* `string`
+* `argparse`
+* `tqdm`
 
 ## Default use
 Just do:
 `transcode2H265.py video_file[s]`
 
 ### Options
-```
+```text
   -h, --help            show this help message and exit
   -p, --preset {ultrafast,superfast,veryfast,faster,fast,medium,slow,slower,veryslow}
                         X265 preset [default: slow].
@@ -59,5 +71,4 @@ Just do:
   -s, --skip-codecs SKIP_CODECS
                         Comma-separated list of video codecs to skip (e.g., hevc,h264). Files matching these codecs will not be transcoded.
   -v, --version         Show program's version number and exit.
-
 ```
