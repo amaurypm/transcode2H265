@@ -15,6 +15,7 @@
 import sys
 import os
 import time
+import math
 import random
 import subprocess
 import string
@@ -275,7 +276,8 @@ class Video:
             tqdm.write(" ".join(cmd_line_list))
 
             duration = known_duration if known_duration is not None else self.get_duration_seconds()
-            last_pos = 0.0
+            display_duration = int(math.ceil(duration)) if duration is not None else None
+            last_sec = 0
 
             try:
                 with subprocess.Popen(
@@ -286,12 +288,13 @@ class Video:
                     bufsize=1,
                 ) as process:
                     with tqdm(
-                        total=duration,
+                        total=display_duration,
                         desc=os.path.basename(self.__ffmpeg_output),
                         unit="s",
                         position=bar_position,
                         dynamic_ncols=True,
                         leave=False,
+                        bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt}s [{elapsed}<{remaining}, {rate_fmt}{postfix}]",
                     ) as pbar:
                         if process.stdout is not None:
                             for line in process.stdout:
@@ -303,32 +306,33 @@ class Video:
                                     continue
 
                                 pos = _parse_progress_seconds(line)
-                                if pos is not None and pos >= last_pos:
-                                    # Clamp incremental update to known duration so total bar stays accurate
-                                    delta = pos - last_pos
-                                    if duration is not None and last_pos + delta > duration:
-                                        delta = max(0.0, duration - last_pos)
-                                    if delta > 0:
+                                if pos is not None:
+                                    # Round up to whole seconds so the displayed count has fixed width
+                                    pos_sec = int(math.ceil(pos))
+                                    if display_duration is not None and pos_sec > display_duration:
+                                        pos_sec = display_duration
+                                    if pos_sec > last_sec:
+                                        delta = pos_sec - last_sec
                                         pbar.update(delta)
                                         if total_pbar is not None:
                                             total_pbar.update(delta)
-                                        last_pos += delta
+                                        last_sec = pos_sec
 
-                                if line == "progress=end" and duration is not None:
-                                    remaining = max(0.0, duration - last_pos)
+                                if line == "progress=end" and display_duration is not None:
+                                    remaining = display_duration - last_sec
                                     if remaining > 0:
                                         pbar.update(remaining)
                                         if total_pbar is not None:
                                             total_pbar.update(remaining)
-                                        last_pos = duration
+                                        last_sec = display_duration
 
                         stderr_out = process.stderr.read() if process.stderr is not None else ""
                         returncode = process.wait()
 
                 if returncode != 0:
                     # Ensure total bar reflects completion of the attempted file's duration on error
-                    if total_pbar is not None and duration is not None and last_pos < duration:
-                        total_pbar.update(duration - last_pos)
+                    if total_pbar is not None and display_duration is not None and last_sec < display_duration:
+                        total_pbar.update(display_duration - last_sec)
                     tqdm.write(f"ERROR: ffmpeg exited with code {returncode} for '{self.__in_filename}'.")
                     if stderr_out.strip():
                         tqdm.write(stderr_out.strip())
@@ -569,7 +573,7 @@ def run_script():
     parser.add_argument(
         '-v', '--version',
         action='version',
-        version='5.0.0',
+        version='4.3.0',
         help="Show program's version number and exit.",
     )
 
@@ -583,9 +587,9 @@ def run_script():
 
     reporter = Reporter()
 
-    # Pre-scan input files to validate, filter skips, and compute total duration
+    # Pre-scan input files to validate, filter skips, and compute total integer duration
     queue = []
-    total_duration = 0.0
+    total_duration = 0
     all_durations_known = True
 
     for filename in args.video:
@@ -611,7 +615,7 @@ def run_script():
         if duration is None:
             all_durations_known = False
         else:
-            total_duration += duration
+            total_duration += int(math.ceil(duration))
 
         queue.append((filename, video, duration))
 
@@ -624,6 +628,7 @@ def run_script():
             position=0,
             dynamic_ncols=True,
             leave=True,
+            bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt}s [{elapsed}<{remaining}, {rate_fmt}{postfix}]",
         ) as total_pbar:
             for idx, (filename, video, duration) in enumerate(queue, start=1):
                 total_pbar.set_postfix_str(f"file {idx}/{len(queue)}", refresh=False)
