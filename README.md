@@ -12,12 +12,22 @@ Optionally, when transcoding to AAC, you can enable loudness normalization with 
 ## Subtitle
 All internal subtitles are copied, preserving language and any other metadata. External subtitles are ignored.
 
-## Progress Reporting
+## Progress Reporting & Terminal Colors
 The script uses `tqdm` driven by FFmpeg's structured `-progress pipe:1` output to display two live, synchronized progress bars:
-* **Total progress (outer bar):** Pre-scans the input queue before encoding starts, validates files, filters out skipped items, and sums the durations of the remaining videos to show overall progress in whole seconds along with the active file counter (e.g., `file 1/5`). It updates continuously while each individual file is transcoding.
-* **Per-file progress (inner bar):** Displays the current output filename, rounded whole-second progress, ETA, and real-time encoding speed (e.g., `1.2x`), clearing automatically when the file finishes.
+* **Total progress (outer bar):** Pre-scans the input queue before encoding starts, validates files, filters out skipped items, and sums the durations of the remaining videos to show overall progress in whole seconds along with the active file counter (e.g., `file 1/5`). It updates continuously while each individual file is transcoding, styled in cyan.
+* **Per-file progress (inner bar):** Displays the current output filename, rounded whole-second progress, ETA, and real-time encoding speed (e.g., `1.2x`), styled in blue and clearing automatically when the file finishes.
 
-All durations and elapsed progress values are rounded up to whole integers (`math.ceil`) so the progress bar width stays steady while running. Warnings, skip notices, and FFmpeg errors are routed through `tqdm.write()` so they do not break the progress display.
+All durations and elapsed progress values are rounded up to whole integers (`math.ceil`) so the progress bar width stays steady while running. Warnings, skip notices, command lines, and FFmpeg errors are routed through `_tqdm_write()` (`tqdm.write()`) with ANSI coloring so they do not break the progress display.
+
+### Color Scheme & Disabling Colors
+Output uses zero-dependency ANSI SGR codes with automatic TTY detection:
+* **Errors (bold red / red):** Missing `ffmpeg`, non-zero exit codes, `ERROR:` messages, error lists, and non-zero error counts in the final report.
+* **Warnings (yellow):** Audio normalization ignored under `copy`, invalid/ignored video files, and codec tags in skip lists.
+* **Success (bold green):** `Done:` notices, `Exiting OK.`, and non-zero `transcoded OK` counts.
+* **Info & banners (cyan / bold cyan):** Invoked `ffmpeg` commands, report headers, and total elapsed duration.
+* **Muted / skipped (dim):** `Skipping:` notices, skipped file lists, and `=` dividers.
+
+Color output is automatically disabled when stdout/stderr is not a TTY, when `TERM=dumb`, or when `NO_COLOR` is set in the environment.
 
 ## Skipping files
 By default, if the output file exists, the video file is skipped.
@@ -71,4 +81,3 @@ Just do:
   -s, --skip-codecs SKIP_CODECS
                         Comma-separated list of video codecs to skip (e.g., hevc,h264). Files matching these codecs will not be transcoded.
   -v, --version         Show program's version number and exit.
-```
