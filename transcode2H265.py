@@ -3,7 +3,7 @@
 ## A wrapper script to transcode video files to H265 in MKV format, using
 ## ffmpeg. Audio may be transcoded to aac (with optional loudness normalization)
 ## or copied (passthrough). Uses tqdm to display live overall (duration-based)
-## and per-file transcoding progress.
+## and per-file transcoding progress, with ANSI terminal coloring.
 ##
 ## Amaury Pupo Merino
 ## amaury.pupo@gmail.com
@@ -21,6 +21,50 @@ import subprocess
 import string
 import argparse
 from tqdm import tqdm
+
+
+## Terminal color helpers
+def _supports_color(stream=None):
+    """Return True if ANSI color codes should be emitted for the target stream."""
+    if os.environ.get("NO_COLOR") is not None:
+        return False
+    if os.environ.get("TERM") == "dumb":
+        return False
+    target = sys.stdout if stream is None else stream
+    return hasattr(target, "isatty") and target.isatty()
+
+
+_STDOUT_COLOR = _supports_color(sys.stdout)
+_STDERR_COLOR = _supports_color(sys.stderr)
+
+_ANSI = {
+    "reset": "\033[0m",
+    "bold": "\033[1m",
+    "dim": "\033[2m",
+    "red": "\033[31m",
+    "green": "\033[32m",
+    "yellow": "\033[33m",
+    "blue": "\033[34m",
+    "magenta": "\033[35m",
+    "cyan": "\033[36m",
+    "bold_red": "\033[1;31m",
+    "bold_green": "\033[1;32m",
+    "bold_yellow": "\033[1;33m",
+    "bold_cyan": "\033[1;36m",
+}
+
+
+def colorize(text, style, stream=None):
+    """Wrap text in ANSI SGR codes when the target stream supports color."""
+    enabled = _STDERR_COLOR if stream is sys.stderr else (_STDOUT_COLOR if stream is None else _supports_color(stream))
+    if not enabled or style not in _ANSI:
+        return text
+    return f"{_ANSI[style]}{text}{_ANSI['reset']}"
+
+
+def _tqdm_write(text, style=None):
+    """Write a colored line through tqdm without corrupting active progress bars."""
+    tqdm.write(colorize(text, style) if style else text)
 
 
 ## Helper functions
@@ -72,14 +116,15 @@ class Video:
                 self.__in_ok = True
 
         except subprocess.CalledProcessError as e:
-            tqdm.write(f"Command failed with error: {e}")
-            tqdm.write(f"Standard Error: {e.stderr}")
+            _tqdm_write(f"Command failed with error: {e}", "bold_red")
+            if e.stderr:
+                _tqdm_write(f"Standard Error: {e.stderr}", "red")
 
         except FileNotFoundError:
-            tqdm.write("Error: The command was not found. Please check the command name and path.")
+            _tqdm_write("Error: The command was not found. Please check the command name and path.", "bold_red")
 
         except Exception as e:
-            tqdm.write(f"An unexpected error occurred: {e}")
+            _tqdm_write(f"An unexpected error occurred: {e}", "bold_red")
 
     def get_video_codec(self):
         """Get the codec name of the first video stream."""
@@ -107,7 +152,7 @@ class Video:
             return result.stdout.strip()
 
         except Exception as e:
-            tqdm.write(f"Error fetching video codec: {e}")
+            _tqdm_write(f"Error fetching video codec: {e}", "bold_red")
             return None
 
     def get_duration_seconds(self):
@@ -178,14 +223,15 @@ class Video:
                         pass
 
             except subprocess.CalledProcessError as e:
-                tqdm.write(f"Command failed with error: {e}")
-                tqdm.write(f"Standard Error: {e.stderr}")
+                _tqdm_write(f"Command failed with error: {e}", "bold_red")
+                if e.stderr:
+                    _tqdm_write(f"Standard Error: {e.stderr}", "red")
 
             except FileNotFoundError:
-                tqdm.write("Error: The command was not found. Please check the command name and path.")
+                _tqdm_write("Error: The command was not found. Please check the command name and path.", "bold_red")
 
             except Exception as e:
-                tqdm.write(f"An unexpected error occurred: {e}")
+                _tqdm_write(f"An unexpected error occurred: {e}", "bold_red")
 
         return n_channels
 
@@ -246,9 +292,10 @@ class Video:
 
             if self.__audio_codec == "copy":
                 if self.__normalize_audio:
-                    tqdm.write(
+                    _tqdm_write(
                         f"WARNING: Audio normalization requested for '{self.__in_filename}', "
-                        "but --audio-codec is set to 'copy'. Proceeding without audio normalization."
+                        "but --audio-codec is set to 'copy'. Proceeding without audio normalization.",
+                        "yellow",
                     )
                 cmd_line_list += ["-c:a", "copy"]
 
@@ -273,7 +320,7 @@ class Video:
                 self.__ffmpeg_output,
             ]
 
-            tqdm.write(" ".join(cmd_line_list))
+            _tqdm_write(" ".join(cmd_line_list), "cyan")
 
             duration = known_duration if known_duration is not None else self.get_duration_seconds()
             display_duration = int(math.ceil(duration)) if duration is not None else None
@@ -294,6 +341,7 @@ class Video:
                         position=bar_position,
                         dynamic_ncols=True,
                         leave=False,
+                        colour="blue",
                         bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt}s [{elapsed}<{remaining}, {rate_fmt}{postfix}]",
                     ) as pbar:
                         if process.stdout is not None:
@@ -333,22 +381,23 @@ class Video:
                     # Ensure total bar reflects completion of the attempted file's duration on error
                     if total_pbar is not None and display_duration is not None and last_sec < display_duration:
                         total_pbar.update(display_duration - last_sec)
-                    tqdm.write(f"ERROR: ffmpeg exited with code {returncode} for '{self.__in_filename}'.")
+                    _tqdm_write(f"ERROR: ffmpeg exited with code {returncode} for '{self.__in_filename}'.", "bold_red")
                     if stderr_out.strip():
-                        tqdm.write(stderr_out.strip())
+                        _tqdm_write(stderr_out.strip(), "red")
                     return False
 
                 return True
 
             except subprocess.CalledProcessError as e:
-                tqdm.write(f"Command failed with error: {e}")
-                tqdm.write(f"Standard Error: {e.stderr}")
+                _tqdm_write(f"Command failed with error: {e}", "bold_red")
+                if e.stderr:
+                    _tqdm_write(f"Standard Error: {e.stderr}", "red")
 
             except FileNotFoundError:
-                tqdm.write("Error: The command was not found. Please check the command name and path.")
+                _tqdm_write("Error: The command was not found. Please check the command name and path.", "bold_red")
 
             except Exception as e:
-                tqdm.write(f"An unexpected error occurred: {e}")
+                _tqdm_write(f"An unexpected error occurred: {e}", "bold_red")
 
         return False
 
@@ -380,73 +429,80 @@ class Reporter:
 
     def print_final_report(self):
         """Print report after all transcoding is made."""
-        print('\n==== Transcoding finished ====')
+        divider = colorize(75 * '=', "dim")
+        print('\n' + colorize('==== Transcoding finished ====', "bold_cyan"))
 
         if self.__ignored_files:
-            print('== The following files were ignored (invalid video): ==')
+            print(colorize('== The following files were ignored (invalid video): ==', "yellow"))
             for filename in self.__ignored_files:
-                print('\t* {}'.format(filename))
-            print(75 * '=')
+                print('\t* {}'.format(colorize(filename, "yellow")))
+            print(divider)
             print('\n')
 
         if self.__skipped_existing_files:
-            print('== The following files were skipped (output already exists): ==')
+            print(colorize('== The following files were skipped (output already exists): ==', "dim"))
             for filename in self.__skipped_existing_files:
-                print('\t* {}'.format(filename))
-            print(75 * '=')
+                print('\t* {}'.format(colorize(filename, "dim")))
+            print(divider)
             print('\n')
 
         if self.__skipped_codec_files:
-            print('== The following files were skipped (ignored video codec): ==')
+            print(colorize('== The following files were skipped (ignored video codec): ==', "dim"))
             for filename, codec in self.__skipped_codec_files:
-                print('\t* {} [Codec: {}]'.format(filename, codec))
-            print(75 * '=')
+                print('\t* {} [Codec: {}]'.format(colorize(filename, "dim"), colorize(codec, "yellow")))
+            print(divider)
             print('\n')
 
         if self.__files_with_error:
-            print('== There were errors transcoding the files: ==')
+            print(colorize('== There were errors transcoding the files: ==', "bold_red"))
             for filename in self.__files_with_error:
-                print('\t* {}'.format(filename))
-            print(75 * '=')
+                print('\t* {}'.format(colorize(filename, "red")))
+            print(divider)
             print('\n')
 
-        print('==== Final report ====')
-        output = '\t {}'.format(self.__files_ok_counter)
-        if self.__files_ok_counter == 1:
-            output += ' file'
-        else:
-            output += ' files'
-        output += ' transcoded OK.\n'
+        print(colorize('==== Final report ====', "bold_cyan"))
 
-        output += '\t {:d}'.format(len(self.__skipped_existing_files))
-        if len(self.__skipped_existing_files) == 1:
-            output += ' file'
-        else:
-            output += ' files'
-        output += ' skipped (already existed).\n'
+        ok_count = self.__files_ok_counter
+        ok_label = ' file' if ok_count == 1 else ' files'
+        ok_line = f'\t {ok_count}{ok_label} transcoded OK.\n'
+        ok_style = "bold_green" if ok_count > 0 else None
 
-        output += '\t {:d}'.format(len(self.__skipped_codec_files))
-        if len(self.__skipped_codec_files) == 1:
-            output += ' file'
-        else:
-            output += ' files'
-        output += ' skipped (ignored codec).\n'
+        exist_count = len(self.__skipped_existing_files)
+        exist_label = ' file' if exist_count == 1 else ' files'
+        exist_line = f'\t {exist_count:d}{exist_label} skipped (already existed).\n'
+        exist_style = "dim" if exist_count > 0 else None
 
-        output += '\t {:d}'.format(len(self.__files_with_error))
-        if len(self.__files_with_error) == 1:
-            output += ' file'
-        else:
-            output += ' files'
-        output += ' with errors.\n'
+        codec_count = len(self.__skipped_codec_files)
+        codec_label = ' file' if codec_count == 1 else ' files'
+        codec_line = f'\t {codec_count:d}{codec_label} skipped (ignored codec).\n'
+        codec_style = "dim" if codec_count > 0 else None
+
+        err_count = len(self.__files_with_error)
+        err_label = ' file' if err_count == 1 else ' files'
+        err_line = f'\t {err_count:d}{err_label} with errors.\n'
+        err_style = "bold_red" if err_count > 0 else None
+
+        output = (
+            colorize(ok_line, ok_style)
+            + colorize(exist_line, exist_style)
+            + colorize(codec_line, codec_style)
+            + colorize(err_line, err_style)
+        )
 
         sys.stdout.write(output)
-        print(75 * '=')
+        print(divider)
         print('\n')
 
 
 def check_the_required_programs():
     if os.system("ffmpeg -h > /dev/null 2>&1"):
-        sys.stderr.write("ERROR: ffmpeg is not installed in your system.\nThis script can not work properly without it.\n\n")
+        sys.stderr.write(
+            colorize(
+                "ERROR: ffmpeg is not installed in your system.\nThis script can not work properly without it.\n\n",
+                "bold_red",
+                stream=sys.stderr,
+            )
+        )
         exit()
 
 
@@ -595,19 +651,19 @@ def run_script():
     for filename in args.video:
         video = Video(filename)
         if not video.is_ok():
-            print(f"File '{filename}' is not a proper video file.")
+            print(colorize(f"File '{filename}' is not a proper video file.", "yellow"))
             reporter.add_ignored_file(filename)
             continue
 
         current_codec = video.get_video_codec()
         if current_codec in args.skip_codecs:
-            print(f"Skipping: Video '{filename}' uses an ignored codec ({current_codec}).")
+            print(colorize(f"Skipping: Video '{filename}' uses an ignored codec ({current_codec}).", "dim"))
             reporter.add_skipped_codec_file(filename, current_codec)
             continue
 
         output_path = video.get_output_filename(args.filename_postfix)
         if os.path.exists(output_path):
-            print(f"Skipping: Output file for '{filename}' already exists.")
+            print(colorize(f"Skipping: Output file for '{filename}' already exists.", "dim"))
             reporter.add_skipped_existing_file(filename)
             continue
 
@@ -628,6 +684,7 @@ def run_script():
             position=0,
             dynamic_ncols=True,
             leave=True,
+            colour="cyan",
             bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt}s [{elapsed}<{remaining}, {rate_fmt}{postfix}]",
         ) as total_pbar:
             for idx, (filename, video, duration) in enumerate(queue, start=1):
@@ -651,9 +708,9 @@ def run_script():
 
                 if status is True:
                     reporter.count_file_ok()
-                    tqdm.write(f"Done: '{filename}'")
+                    _tqdm_write(f"Done: '{filename}'", "bold_green")
                 elif status == "exists":
-                    tqdm.write(f"Skipping: Output file for '{filename}' already exists.")
+                    _tqdm_write(f"Skipping: Output file for '{filename}' already exists.", "dim")
                     reporter.add_skipped_existing_file(filename)
                 else:
                     reporter.add_file_with_errors(filename)
@@ -662,8 +719,8 @@ def run_script():
 
     final_time = time.time()
 
-    print('Work finished in {}.'.format(print_duration(final_time - initial_time)))
-    print('Exiting OK.')
+    print('Work finished in {}.'.format(colorize(print_duration(final_time - initial_time), "bold_cyan")))
+    print(colorize('Exiting OK.', "bold_green"))
 
 
 ## Running the script
